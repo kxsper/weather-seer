@@ -87,7 +87,7 @@ export function SearchBar({ onSelect, onLocate, locating }: SearchBarProps) {
       lat: result.latitude,
       lon: result.longitude,
       name: result.name,
-      detail: [result.admin1, result.country].filter(Boolean).join(', '),
+      detail: result.country || '',
       country: result.country,
       countryCode: result.countryCode,
     });
@@ -195,7 +195,7 @@ export function SearchBar({ onSelect, onLocate, locating }: SearchBarProps) {
               <span className="search__result-text">
                 <span className="search__result-name">{result.name}</span>
                 <span className="search__result-detail">
-                  {[result.admin1, result.country].filter(Boolean).join(', ')}
+                  {result.country}
                 </span>
               </span>
               {result.population ? (

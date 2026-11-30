@@ -219,7 +219,9 @@ export function geocode(query, language = 'ru') {
     }).toString();
 
     const data = await fetchJson(url);
-    const results = Array.isArray(data.results) ? data.results : [];
+    const results = (Array.isArray(data.results) ? data.results : []).filter(
+      (item) => !String(item.feature_code || '').startsWith('ADM'),
+    );
     return {
       results: results.map((item) => ({
         id: item.id,
@@ -228,8 +230,6 @@ export function geocode(query, language = 'ru') {
         longitude: item.longitude,
         country: item.country || '',
         countryCode: item.country_code || '',
-        admin1: item.admin1 || '',
-        admin2: item.admin2 || '',
         feature: item.feature_code || '',
         population: item.population || 0,
         timezone: item.timezone || '',
@@ -284,7 +284,7 @@ export function reversePlace(lat, lon) {
         data.name ||
         'Точка на карте';
 
-      const detail = [address.state, address.country].filter(Boolean).join(', ');
+      const detail = address.country || '';
 
       return {
         name,

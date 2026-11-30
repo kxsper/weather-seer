@@ -10,6 +10,7 @@ import {
   Map as MapLibreMap,
   setWorkerUrl,
   type AddLayerObject,
+  type ExpressionSpecification,
   type GeoJSONSource,
   type ImageSource,
   type RasterTileSource,
@@ -61,6 +62,48 @@ const LAYER_HILLSHADE = 'weather-hillshade';
 const LAYER_GRATICULE = 'weather-graticule';
 
 setWorkerUrl(maplibreWorkerUrl);
+
+/* Базовый стиль подписывает объекты латиницей. Показываем русские названия
+   и убираем административные области — на карте остаются страны и города. */
+const RUSSIAN_NAME = [
+  'coalesce',
+  ['get', 'name:ru'],
+  ['get', 'name:en'],
+  ['get', 'name'],
+] as unknown as ExpressionSpecification;
+
+const HIDDEN_ADMIN_LAYERS = new Set(['place_state', 'boundary_state']);
+
+/* Города подключаются постепенно: чем ближе камера, тем больше подписей. */
+const PLACE_ZOOM_RANGE: Record<string, [number, number]> = {
+  place_country_major: [0, 7.5],
+  place_country_minor: [0, 8],
+  place_country_other: [0, 8],
+  place_city_large: [2.4, 14],
+  place_city: [4, 14],
+  place_town: [6, 15],
+  place_village: [8, 14],
+  place_suburb: [10, 15],
+  place_other: [11, 14],
+};
+
+function configureLabels(map: MapLibreMap) {
+  const layers = [...(map.getStyle().layers ?? [])];
+  for (const layer of layers) {
+    if (!map.getLayer(layer.id)) continue;
+    if (HIDDEN_ADMIN_LAYERS.has(layer.id)) {
+      map.removeLayer(layer.id);
+      continue;
+    }
+    if (layer.type !== 'symbol') continue;
+    const sourceLayer = layer['source-layer'];
+    if (sourceLayer !== 'place' && sourceLayer !== 'water_name') continue;
+
+    map.setLayoutProperty(layer.id, 'text-field', RUSSIAN_NAME);
+    const range = PLACE_ZOOM_RANGE[layer.id];
+    if (range) map.setLayerZoomRange(layer.id, range[0], range[1]);
+  }
+}
 
 function firstLabelLayer(map: MapLibreMap): string | undefined {
   return map
@@ -178,6 +221,7 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
 
     map.on('style.load', () => {
       map.setProjection({ type: 'globe' });
+      configureLabels(map);
       map.setSky({
         'sky-color': '#04060f',
         'horizon-color': '#0b1731',

@@ -102,8 +102,6 @@ export interface GeoResult {
   longitude: number;
   country?: string;
   countryCode?: string;
-  admin1?: string;
-  admin2?: string;
   population?: number;
   timezone?: string;
 }

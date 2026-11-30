@@ -15,6 +15,7 @@ interface WeatherPanelProps {
   error: string;
   onRetry: () => void;
   onShare: () => void;
+  onClose: () => void;
 }
 
 type Tab = 'current' | 'hourly' | 'daily';
@@ -25,7 +26,7 @@ const TABS: Array<{ id: Tab; label: string }> = [
   { id: 'daily', label: '7 дней' },
 ];
 
-export function WeatherPanel({ place, forecast, status, error, onRetry, onShare }: WeatherPanelProps) {
+export function WeatherPanel({ place, forecast, status, error, onRetry, onShare, onClose }: WeatherPanelProps) {
   const [tab, setTab] = useState<Tab>('current');
   const flag = flagEmoji(place.countryCode);
   const detail = place.detail || place.country || '';
@@ -79,6 +80,17 @@ export function WeatherPanel({ place, forecast, status, error, onRetry, onShare 
               <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M20 11.5A8 8 0 1 0 18.6 16" />
                 <path d="M20 4.5V11h-6.5" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              className="icon-button"
+              onClick={onClose}
+              title="Скрыть панель погоды"
+              aria-label="Скрыть панель погоды"
+            >
+              <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                <path d="m9 6 6 6-6 6" />
               </svg>
             </button>
           </div>

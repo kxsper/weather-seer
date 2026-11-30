@@ -21,6 +21,13 @@ const REFRESH_FORECAST_MS = 10 * 60 * 1000;
 const REFRESH_GRID_MS = 20 * 60 * 1000;
 const REFRESH_RADAR_MS = 5 * 60 * 1000;
 
+const MOSCOW_CLOCK = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Europe/Moscow',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
 function initialPlace(): SelectedPlace {
   if (typeof window === 'undefined') return DEFAULT_CITY;
   const params = new URLSearchParams(window.location.search);
@@ -52,10 +59,6 @@ function liveRadarIndex(radar: RadarData): number {
   return index;
 }
 
-function pad(value: number): string {
-  return String(value).padStart(2, '0');
-}
-
 export default function App() {
   const mapRef = useRef<WeatherMapHandle>(null);
   const [place, setPlace] = useState<SelectedPlace>(initialPlace);
@@ -79,7 +82,10 @@ export default function App() {
 
   const [radarIndex, setRadarIndex] = useState(0);
   const [radarPlaying, setRadarPlaying] = useState(false);
-  const [dockOpen, setDockOpen] = useState(false);
+  const [dockOpen, setDockOpen] = useState(
+    () => typeof window === 'undefined' || window.innerWidth > 1120,
+  );
+  const [panelOpen, setPanelOpen] = useState(true);
   const [locating, setLocating] = useState(false);
   const [mapReady, setMapReady] = useState(false);
   const [splashGone, setSplashGone] = useState(false);
@@ -223,6 +229,12 @@ export default function App() {
     return () => window.clearInterval(timer);
   }, []);
 
+  /* На широком экране слои показываем сразу после монтирования:
+     окно приложения может получить финальный размер уже после первого рендера. */
+  useEffect(() => {
+    if (window.innerWidth > 1120) setDockOpen(true);
+  }, []);
+
   useEffect(() => {
     if (splashGone) return;
     if (mapReady && (forecast || status === 'error')) {
@@ -262,21 +274,16 @@ export default function App() {
   const selectPlace = useCallback((next: SelectedPlace) => {
     setShouldFly(true);
     setPlace(next);
-    setDockOpen(false);
+    setPanelOpen(true);
+    if (window.innerWidth <= 1120) setDockOpen(false);
   }, []);
-
-  const handleCity = useCallback(
-    (city: SelectedPlace) => {
-      selectPlace({ lat: city.lat, lon: city.lon, name: city.name, detail: city.detail, country: city.country, countryCode: city.countryCode });
-    },
-    [selectPlace],
-  );
 
   const handlePick = useCallback(
     (lat: number, lon: number) => {
       const roundedLat = Number(lat.toFixed(3));
       const roundedLon = Number(lon.toFixed(3));
       setShouldFly(false);
+      setPanelOpen(true);
       setPlace({
         lat: roundedLat,
         lon: roundedLon,
@@ -299,6 +306,7 @@ export default function App() {
         const lat = Number(position.coords.latitude.toFixed(3));
         const lon = Number(position.coords.longitude.toFixed(3));
         setShouldFly(true);
+        setPanelOpen(true);
         setPlace({
           lat,
           lon,
@@ -356,11 +364,11 @@ export default function App() {
     [toast],
   );
 
-  const utcTime = `${pad(clock.getUTCHours())}:${pad(clock.getUTCMinutes())} UTC`;
+  const liveTime = `${MOSCOW_CLOCK.format(clock)} МСК`;
   const timelineVisible = Boolean(radar && radar.frames.length > 0 && layers.radar);
 
   return (
-    <div className="app">
+    <div className={`app ${panelOpen ? '' : 'panel-hidden'}`}>
       <WeatherMap
         ref={mapRef}
         selected={place}
@@ -399,17 +407,18 @@ export default function App() {
         <SearchBar onSelect={selectPlace} onLocate={handleLocate} locating={locating} />
 
         <div className="topbar__right">
-          <span className="live-pill" title="Данные обновляются автоматически">
+          <span className="live-pill" title="Московское время · данные обновляются автоматически">
             <span className="live-pill__dot" />
             LIVE
-            <span className="live-pill__time">{utcTime}</span>
+            <span className="live-pill__time">{liveTime}</span>
           </span>
           <button
             type="button"
-            className="icon-button topbar__layers"
+            className={`icon-button topbar__layers ${dockOpen ? 'is-active' : ''}`}
             onClick={() => setDockOpen((open) => !open)}
-            aria-label="Слои и города"
+            aria-label={dockOpen ? 'Скрыть слои погоды' : 'Показать слои погоды'}
             aria-expanded={dockOpen}
+            title={dockOpen ? 'Скрыть слои погоды' : 'Показать слои погоды'}
           >
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
               <path d="m12 3 8.5 4.5L12 12 3.5 7.5 12 3Z" />
@@ -422,7 +431,6 @@ export default function App() {
       <LayerPanel
         layers={layers}
         onToggle={toggleLayer}
-        onCity={handleCity}
         radarAvailable={Boolean(radar && radar.frames.length > 0)}
         gridAvailable={Boolean(grid)}
         open={dockOpen}
@@ -435,7 +443,7 @@ export default function App() {
         onClick={() => setDockOpen(false)}
       />
 
-      <div className="panel-slot">
+      <div className={`panel-slot ${panelOpen ? '' : 'is-hidden'}`}>
         <WeatherPanel
           place={place}
           forecast={forecast}
@@ -443,8 +451,25 @@ export default function App() {
           error={error}
           onRetry={handleRetry}
           onShare={handleShare}
+          onClose={() => setPanelOpen(false)}
         />
       </div>
+
+      <button
+        type="button"
+        className={`panel-invoke ${panelOpen ? '' : 'is-visible'}`}
+        onClick={() => setPanelOpen(true)}
+        aria-label="Показать панель погоды"
+        aria-hidden={panelOpen}
+        tabIndex={panelOpen ? -1 : 0}
+        title="Показать панель погоды"
+      >
+        <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+          <rect x="3.5" y="4.5" width="17" height="15" rx="3" />
+          <path d="M14.5 4.5v15" />
+        </svg>
+        <span>Погода</span>
+      </button>
 
       {timelineVisible && radar && (
         <RadarTimeline

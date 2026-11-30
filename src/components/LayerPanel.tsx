@@ -1,5 +1,4 @@
-import type { LayerState, MapLayerKey, SelectedPlace } from '../types';
-import { CITIES } from '../lib/cities';
+import type { LayerState, MapLayerKey } from '../types';
 
 interface LayerDefinition {
   key: MapLayerKey;
@@ -44,7 +43,6 @@ const LAYERS: LayerDefinition[] = [
 interface LayerPanelProps {
   layers: LayerState;
   onToggle: (key: MapLayerKey) => void;
-  onCity: (place: SelectedPlace) => void;
   radarAvailable: boolean;
   gridAvailable: boolean;
   open: boolean;
@@ -54,7 +52,6 @@ interface LayerPanelProps {
 export function LayerPanel({
   layers,
   onToggle,
-  onCity,
   radarAvailable,
   gridAvailable,
   open,
@@ -63,14 +60,14 @@ export function LayerPanel({
   const activeCount = LAYERS.filter((layer) => layers[layer.key]).length;
 
   return (
-    <aside className={`dock ${open ? 'is-open' : ''}`} aria-label="Слои карты и города">
+    <aside className={`dock ${open ? 'is-open' : ''}`} aria-label="Слои погоды" aria-hidden={!open}>
       <section className="card layers">
         <header className="card__header">
           <div>
             <h2 className="card__title">Слои погоды</h2>
             <p className="card__subtitle">{activeCount} из {LAYERS.length} включено</p>
           </div>
-          <button type="button" className="icon-button dock__close" onClick={onClose} aria-label="Закрыть панель слоёв">
+          <button type="button" className="icon-button dock__close" onClick={onClose} aria-label="Скрыть панель слоёв">
             <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
               <path d="m6 6 12 12M18 6 6 18" />
             </svg>
@@ -115,28 +112,6 @@ export function LayerPanel({
         </div>
 
         <Legend layers={layers} />
-      </section>
-
-      <section className="card cities">
-        <header className="card__header">
-          <div>
-            <h2 className="card__title">Куда посмотреть?</h2>
-            <p className="card__subtitle">Быстрый переход по городам</p>
-          </div>
-          <span className="card__glyph" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M12 21s6.5-5.7 6.5-10.4a6.5 6.5 0 1 0-13 0C5.5 15.3 12 21 12 21Z" />
-              <circle cx="12" cy="10.4" r="2.4" />
-            </svg>
-          </span>
-        </header>
-        <div className="city-chips">
-          {CITIES.map((city) => (
-            <button key={city.name} type="button" className="city-chip" onClick={() => onCity(city)}>
-              {city.short}
-            </button>
-          ))}
-        </div>
       </section>
 
       <p className="dock__note">
