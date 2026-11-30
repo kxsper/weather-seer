@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Сборка и проверка
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Код
+        uses: actions/checkout@v4
+
+      - name: Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Установка зависимостей
+        run: npm ci --no-audit --no-fund
+
+      - name: Типы и сборка
+        run: npm run build
+
+      - name: Проверка сервера
+        run: |
+          PORT=3100 NODE_ENV=production node server/index.mjs &
+          SERVER_PID=$!
+          for i in $(seq 1 20); do
+            if curl -fsS http://127.0.0.1:3100/api/health; then
+              break
+            fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:3100/api/health > /dev/null
+          curl -fsS http://127.0.0.1:3100/api/radar > /dev/null
+          curl -fsS -o /dev/null http://127.0.0.1:3100/
+          kill $SERVER_PID
