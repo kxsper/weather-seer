@@ -35,7 +35,7 @@ const LAYERS: LayerDefinition[] = [
   {
     key: 'night',
     title: 'День и ночь',
-    hint: 'Ночная тень и огни городов',
+    hint: 'День/ночь и огни городов',
     accent: 'night',
   },
 ];

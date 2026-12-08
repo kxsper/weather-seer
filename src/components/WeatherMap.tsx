@@ -503,9 +503,9 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
         source: SOURCE_NIGHT,
         layout: { visibility: 'none' },
         paint: {
-          'raster-opacity': 1,
-          'raster-opacity-transition': { duration: 800 },
-          'raster-fade-duration': 400,
+          'raster-opacity': 0.95,
+          'raster-opacity-transition': { duration: 600 },
+          'raster-fade-duration': 200,
           'raster-resampling': 'linear',
         },
       });
@@ -710,8 +710,10 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
       const now = new Date();
       const nightSource = map.getSource(SOURCE_NIGHT) as ImageSource | undefined;
       if (nightSource) {
-        nightSource.updateImage({
-          url: renderNightOverlay(now).toDataURL(),
+        const canvas = renderNightOverlay(now);
+        // Use the same update shape as temp/cloud layers (image canvas).
+        (nightSource as unknown as { updateImage: (opts: Record<string, unknown>) => void }).updateImage({
+          image: canvas,
           coordinates: OVERLAY_COORDINATES,
         });
       }
@@ -724,7 +726,7 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
     updateNight();
     const timer = window.setInterval(updateNight, 60_000);
     return () => window.clearInterval(timer);
-  }, [styleReady]);
+  }, [styleReady, layers.night]);
 
   /* -------------------------------------------------------------- */
   /*  Маркер выбранной точки                                        */
