@@ -1,4 +1,4 @@
-﻿import {
+import {
   forwardRef,
   useEffect,
   useImperativeHandle,
@@ -10,21 +10,22 @@ import {
   Map as MapLibreMap,
   setWorkerUrl,
   type AddLayerObject,
-  type ExpressionSpecification,
   type GeoJSONSource,
   type ImageSource,
   type RasterTileSource,
+  type StyleSpecification,
 } from 'maplibre-gl';
 import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url';
 import 'maplibre-gl/dist/maplibre-gl.css';
 
 import type { GridData, LayerState, RadarData, SelectedPlace } from '../types';
+import { CITY_LIGHTS } from '../lib/cityLights';
 import {
   OVERLAY_COORDINATES,
-  buildGraticule,
-  buildWindCollection,
-  createWindArrowImage,
+  buildCityLights,
+  buildWindFlow,
   renderCloudOverlay,
+  renderNightOverlay,
   renderTemperatureOverlay,
 } from '../lib/overlays';
 
@@ -46,69 +47,249 @@ export interface WeatherMapHandle {
   zoomOut: () => void;
 }
 
-const STYLE_URL = 'https://tiles.openfreemap.org/styles/dark';
+const NAME_RU = [
+  'coalesce',
+  ['get', 'name:ru'],
+  ['get', 'name:en'],
+  ['get', 'name'],
+] as unknown as import('maplibre-gl').ExpressionSpecification;
+
+const LABEL_LAYERS: Array<AddLayerObject & { filter?: unknown; layout?: Record<string, unknown>; paint?: Record<string, unknown> }> = [
+  {
+    id: 'label-water',
+    type: 'symbol',
+    source: 'openmaptiles',
+    'source-layer': 'water_name',
+    filter: ['all', ['==', ['geometry-type'], 'Point'], ['!=', ['get', 'class'], 'ocean']],
+    layout: {
+      'text-field': NAME_RU,
+      'text-font': ['Noto Sans Regular'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 2, 10, 8, 14],
+      'text-letter-spacing': 0.08,
+    },
+    paint: {
+      'text-color': '#d7efff',
+      'text-halo-color': 'rgba(0, 18, 35, 0.85)',
+      'text-halo-width': 1.2,
+      'text-halo-blur': 0.4,
+    },
+  },
+  {
+    id: 'label-ocean',
+    type: 'symbol',
+    source: 'openmaptiles',
+    'source-layer': 'water_name',
+    filter: ['all', ['==', ['geometry-type'], 'Point'], ['==', ['get', 'class'], 'ocean']],
+    layout: {
+      'text-field': NAME_RU,
+      'text-font': ['Noto Sans Regular'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 0, 11, 3, 18],
+      'text-letter-spacing': 0.22,
+      'text-transform': 'uppercase',
+      'text-max-width': 8,
+    },
+    paint: {
+      'text-color': 'rgba(210, 236, 255, 0.82)',
+      'text-halo-color': 'rgba(0, 15, 30, 0.75)',
+      'text-halo-width': 1.1,
+      'text-halo-blur': 0.3,
+    },
+  },
+  {
+    id: 'label-country-major',
+    type: 'symbol',
+    source: 'openmaptiles',
+    'source-layer': 'place',
+    minzoom: 1,
+    maxzoom: 7,
+    filter: ['all', ['==', ['get', 'class'], 'country'], ['has', 'iso_a2'], ['<=', ['get', 'rank'], 2]],
+    layout: {
+      'text-field': NAME_RU,
+      'text-font': ['Noto Sans Regular'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 1, 11, 4, 16, 6, 20],
+      'text-transform': 'uppercase',
+      'text-letter-spacing': 0.12,
+      'text-max-width': 8,
+    },
+    paint: {
+      'text-color': '#f3f7fb',
+      'text-halo-color': 'rgba(0, 0, 0, 0.85)',
+      'text-halo-width': 1.4,
+      'text-halo-blur': 0.4,
+    },
+  },
+  {
+    id: 'label-country-minor',
+    type: 'symbol',
+    source: 'openmaptiles',
+    'source-layer': 'place',
+    minzoom: 2,
+    maxzoom: 8,
+    filter: ['all', ['==', ['get', 'class'], 'country'], ['has', 'iso_a2'], ['>', ['get', 'rank'], 2]],
+    layout: {
+      'text-field': NAME_RU,
+      'text-font': ['Noto Sans Regular'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 2, 10, 6, 15],
+      'text-transform': 'uppercase',
+      'text-letter-spacing': 0.1,
+      'text-max-width': 8,
+    },
+    paint: {
+      'text-color': '#eef4f8',
+      'text-halo-color': 'rgba(0, 0, 0, 0.82)',
+      'text-halo-width': 1.2,
+      'text-halo-blur': 0.3,
+    },
+  },
+  {
+    id: 'label-state',
+    type: 'symbol',
+    source: 'openmaptiles',
+    'source-layer': 'place',
+    minzoom: 4,
+    maxzoom: 9,
+    filter: ['all', ['==', ['get', 'class'], 'state']],
+    layout: {
+      'text-field': NAME_RU,
+      'text-font': ['Noto Sans Regular'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 4, 10, 7, 14],
+      'text-letter-spacing': 0.08,
+      'text-transform': 'uppercase',
+      'text-max-width': 8,
+    },
+    paint: {
+      'text-color': 'rgba(236, 244, 250, 0.9)',
+      'text-halo-color': 'rgba(0, 0, 0, 0.8)',
+      'text-halo-width': 1.1,
+      'text-halo-blur': 0.3,
+    },
+  },
+  {
+    id: 'label-city-large',
+    type: 'symbol',
+    source: 'openmaptiles',
+    'source-layer': 'place',
+    minzoom: 3,
+    maxzoom: 14,
+    filter: ['all', ['==', ['get', 'class'], 'city'], ['<=', ['get', 'rank'], 3]],
+    layout: {
+      'text-field': NAME_RU,
+      'text-font': ['Noto Sans Regular'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 3, 11, 7, 15, 12, 18],
+      'text-anchor': 'center',
+      'text-offset': [0, 0.2],
+      'text-max-width': 8,
+    },
+    paint: {
+      'text-color': '#ffffff',
+      'text-halo-color': 'rgba(0, 0, 0, 0.9)',
+      'text-halo-width': 1.4,
+      'text-halo-blur': 0.4,
+    },
+  },
+  {
+    id: 'label-city',
+    type: 'symbol',
+    source: 'openmaptiles',
+    'source-layer': 'place',
+    minzoom: 5,
+    maxzoom: 14,
+    filter: ['all', ['==', ['get', 'class'], 'city'], ['>', ['get', 'rank'], 3]],
+    layout: {
+      'text-field': NAME_RU,
+      'text-font': ['Noto Sans Regular'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 5, 10, 9, 14, 12, 17],
+      'text-anchor': 'center',
+      'text-offset': [0, 0.2],
+      'text-max-width': 8,
+    },
+    paint: {
+      'text-color': '#f7fbff',
+      'text-halo-color': 'rgba(0, 0, 0, 0.88)',
+      'text-halo-width': 1.25,
+      'text-halo-blur': 0.35,
+    },
+  },
+  {
+    id: 'label-town',
+    type: 'symbol',
+    source: 'openmaptiles',
+    'source-layer': 'place',
+    minzoom: 7,
+    maxzoom: 15,
+    filter: ['all', ['==', ['get', 'class'], 'town']],
+    layout: {
+      'text-field': NAME_RU,
+      'text-font': ['Noto Sans Regular'],
+      'text-size': ['interpolate', ['linear'], ['zoom'], 7, 10, 11, 14],
+      'text-anchor': 'center',
+      'text-offset': [0, 0.2],
+      'text-max-width': 8,
+    },
+    paint: {
+      'text-color': '#f2f7fb',
+      'text-halo-color': 'rgba(0, 0, 0, 0.85)',
+      'text-halo-width': 1.1,
+      'text-halo-blur': 0.3,
+    },
+  },
+];
+
+const SATELLITE_STYLE: StyleSpecification = {
+  version: 8,
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  sources: {
+    esri: {
+      type: 'raster',
+      tiles: [
+        'https://services.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+      ],
+      tileSize: 256,
+      attribution: 'Imagery © Esri',
+      maxzoom: 19,
+    },
+    openmaptiles: {
+      type: 'vector',
+      url: 'https://tiles.openfreemap.org/planet',
+    },
+  },
+  layers: [
+    {
+      id: 'esri-satellite',
+      type: 'raster',
+      source: 'esri',
+      minzoom: 0,
+      maxzoom: 19,
+      paint: {
+        'raster-saturation': -0.05,
+        'raster-contrast': 0.05,
+      },
+    },
+    ...(LABEL_LAYERS as unknown as StyleSpecification['layers']),
+  ],
+};
 
 const SOURCE_TEMP = 'weather-temperature-source';
 const SOURCE_CLOUDS = 'weather-clouds-source';
 const SOURCE_WIND = 'weather-wind-source';
 const SOURCE_RADAR = 'weather-radar-source';
-const SOURCE_TERRAIN = 'weather-terrain-source';
+const SOURCE_NIGHT = 'weather-night-source';
+const SOURCE_CITY_LIGHTS = 'weather-city-lights-source';
 
 const LAYER_TEMP = 'weather-temperature';
 const LAYER_CLOUDS = 'weather-clouds';
+const LAYER_WIND_GLOW = 'weather-wind-glow';
 const LAYER_WIND = 'weather-wind';
 const LAYER_RADAR = 'weather-radar';
-const LAYER_HILLSHADE = 'weather-hillshade';
-const LAYER_GRATICULE = 'weather-graticule';
+const LAYER_NIGHT = 'weather-night';
+const LAYER_CITY_GLOW = 'weather-city-glow';
+const LAYER_CITY_DOTS = 'weather-city-dots';
 
 setWorkerUrl(maplibreWorkerUrl);
 
-/* Базовый стиль подписывает объекты латиницей. Показываем русские названия
-   и убираем административные области — на карте остаются страны и города. */
-const RUSSIAN_NAME = [
-  'coalesce',
-  ['get', 'name:ru'],
-  ['get', 'name:en'],
-  ['get', 'name'],
-] as unknown as ExpressionSpecification;
-
-const HIDDEN_ADMIN_LAYERS = new Set(['place_state', 'boundary_state']);
-
-/* Города подключаются постепенно: чем ближе камера, тем больше подписей. */
-const PLACE_ZOOM_RANGE: Record<string, [number, number]> = {
-  place_country_major: [0, 7.5],
-  place_country_minor: [0, 8],
-  place_country_other: [0, 8],
-  place_city_large: [2.4, 14],
-  place_city: [4, 14],
-  place_town: [6, 15],
-  place_village: [8, 14],
-  place_suburb: [10, 15],
-  place_other: [11, 14],
-};
-
-function configureLabels(map: MapLibreMap) {
-  const layers = [...(map.getStyle().layers ?? [])];
-  for (const layer of layers) {
-    if (!map.getLayer(layer.id)) continue;
-    if (HIDDEN_ADMIN_LAYERS.has(layer.id)) {
-      map.removeLayer(layer.id);
-      continue;
-    }
-    if (layer.type !== 'symbol') continue;
-    const sourceLayer = layer['source-layer'];
-    if (sourceLayer !== 'place' && sourceLayer !== 'water_name') continue;
-
-    map.setLayoutProperty(layer.id, 'text-field', RUSSIAN_NAME);
-    const range = PLACE_ZOOM_RANGE[layer.id];
-    if (range) map.setLayerZoomRange(layer.id, range[0], range[1]);
-  }
-}
-
 function firstLabelLayer(map: MapLibreMap): string | undefined {
-  return map
-    .getStyle()
-    .layers?.find((layer) => layer.type === 'symbol' && !layer.id.startsWith('weather-'))?.id;
+  const layers = map.getStyle().layers ?? [];
+  return layers.find((layer) => layer.type === 'symbol' && !layer.id.startsWith('weather-'))?.id;
 }
 
 function radarTileUrl(radar: RadarData, path: string): string {
@@ -166,7 +347,7 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
   }, [layers.spin]);
 
   /* -------------------------------------------------------------- */
-  /*  Инициализация карты                                           */
+  /*  Инициализация карты (спутник)                                 */
   /* -------------------------------------------------------------- */
 
   useEffect(() => {
@@ -177,11 +358,11 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
     try {
       map = new MapLibreMap({
         container,
-        style: STYLE_URL,
+        style: SATELLITE_STYLE,
         center: [26, 24],
         zoom: 0.95,
         minZoom: 0.35,
-        maxZoom: 12,
+        maxZoom: 19,
         maxPitch: 55,
         dragRotate: false,
         pitchWithRotate: false,
@@ -192,7 +373,7 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
       });
     } catch (error) {
       console.error(error);
-      onErrorRef.current('WebGL недоступен: браузер не может показать 3D-глобус.');
+      onErrorRef.current('WebGL недоступен: браузер не смог создать 3D-глобус.');
       return;
     }
 
@@ -214,26 +395,16 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
 
     map.on('error', (event) => {
       const message = event?.error?.message ?? 'Ошибка карты';
-      if (!/Failed to fetch|AbortError|404/i.test(message)) {
+      if (!/Failed to fetch|AbortError|404|tile/i.test(message)) {
         console.warn('[map]', message);
       }
     });
 
-    map.on('style.load', () => {
-      map.setProjection({ type: 'globe' });
-      configureLabels(map);
-      map.setSky({
-        'sky-color': '#04060f',
-        'horizon-color': '#0b1731',
-        'atmosphere-blend': 1,
-        'sky-horizon-blend': 0.85,
-      });
-    });
-
-    map.on('load', () => {
+    const ensureWeatherLayers = () => {
       const beforeLabels = firstLabelLayer(map);
 
       const add = (layer: AddLayerObject) => {
+        if (map.getLayer(layer.id)) return;
         if (beforeLabels && map.getLayer(beforeLabels)) {
           map.addLayer(layer, beforeLabels);
         } else {
@@ -241,46 +412,13 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
         }
       };
 
-      map.addSource('weather-graticule-source', {
-        type: 'geojson',
-        data: buildGraticule(),
-      });
-      add({
-        id: LAYER_GRATICULE,
-        type: 'line',
-        source: 'weather-graticule-source',
-        maxzoom: 4.5,
-        paint: {
-          'line-color': 'rgba(125, 211, 252, 0.16)',
-          'line-width': 0.7,
-        },
-      });
-
-      map.addSource(SOURCE_TEMP, {
-        type: 'image',
-        coordinates: OVERLAY_COORDINATES,
-      });
+      if (!map.getSource(SOURCE_TEMP)) {
+        map.addSource(SOURCE_TEMP, { type: 'image', coordinates: OVERLAY_COORDINATES });
+      }
       add({
         id: LAYER_TEMP,
         type: 'raster',
         source: SOURCE_TEMP,
-        layout: { visibility: 'none' },
-        paint: {
-          'raster-opacity': 0.62,
-          'raster-opacity-transition': { duration: 450 },
-          'raster-fade-duration': 250,
-          'raster-resampling': 'linear',
-        },
-      });
-
-      map.addSource(SOURCE_CLOUDS, {
-        type: 'image',
-        coordinates: OVERLAY_COORDINATES,
-      });
-      add({
-        id: LAYER_CLOUDS,
-        type: 'raster',
-        source: SOURCE_CLOUDS,
         layout: { visibility: 'none' },
         paint: {
           'raster-opacity': 0.58,
@@ -290,64 +428,136 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
         },
       });
 
-      const arrow = createWindArrowImage();
-      if (arrow) {
-        map.addImage('weather-wind-arrow', arrow, { sdf: true });
+      if (!map.getSource(SOURCE_CLOUDS)) {
+        map.addSource(SOURCE_CLOUDS, { type: 'image', coordinates: OVERLAY_COORDINATES });
       }
-      map.addSource(SOURCE_WIND, {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: [] },
-      });
       add({
-        id: LAYER_WIND,
-        type: 'symbol',
-        source: SOURCE_WIND,
-        maxzoom: 5.5,
-        layout: {
-          visibility: 'none',
-          'icon-image': 'weather-wind-arrow',
-          'icon-rotate': ['get', 'bearing'],
-          'icon-rotation-alignment': 'map',
-          'icon-pitch-alignment': 'map',
-          'icon-allow-overlap': true,
-          'icon-ignore-placement': true,
-          'icon-size': [
-            'interpolate',
-            ['linear'],
-            ['get', 'speed'],
-            0,
-            0.22,
-            5,
-            0.34,
-            10,
-            0.5,
-            18,
-            0.68,
-            30,
-            0.86,
-          ],
-        },
+        id: LAYER_CLOUDS,
+        type: 'raster',
+        source: SOURCE_CLOUDS,
+        layout: { visibility: 'none' },
         paint: {
-          'icon-color': [
-            'interpolate',
-            ['linear'],
-            ['get', 'speed'],
-            0,
-            'rgba(148, 197, 255, 0.5)',
-            4,
-            'rgba(96, 165, 250, 0.8)',
-            8,
-            'rgba(167, 139, 250, 0.9)',
-            14,
-            'rgba(244, 114, 182, 0.95)',
-            22,
-            'rgba(251, 146, 60, 1)',
-          ],
-          'icon-opacity': 0.9,
+          'raster-opacity': 0.62,
+          'raster-opacity-transition': { duration: 450 },
+          'raster-fade-duration': 250,
+          'raster-resampling': 'linear',
         },
       });
 
-      setStyleReady(true);
+      if (!map.getSource(SOURCE_WIND)) {
+        map.addSource(SOURCE_WIND, {
+          type: 'geojson',
+          lineMetrics: true,
+          data: { type: 'FeatureCollection', features: [] },
+        });
+      }
+      add({
+        id: LAYER_WIND_GLOW,
+        type: 'line',
+        source: SOURCE_WIND,
+        layout: {
+          visibility: 'none',
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-color': 'rgba(210, 235, 255, 0.35)',
+          'line-width': ['interpolate', ['linear'], ['get', 'speed'], 0, 1.2, 5, 2.0, 12, 3.2, 25, 4.4],
+          'line-blur': 1.6,
+          'line-opacity': 0.45,
+        },
+      });
+      add({
+        id: LAYER_WIND,
+        type: 'line',
+        source: SOURCE_WIND,
+        layout: {
+          visibility: 'none',
+          'line-cap': 'round',
+          'line-join': 'round',
+        },
+        paint: {
+          'line-gradient': [
+            'interpolate', ['linear'], ['line-progress'],
+            0, 'rgba(255,255,255,0)',
+            0.2, 'rgba(255,255,255,0.08)',
+            0.55, 'rgba(255,255,255,0.45)',
+            1, 'rgba(255,255,255,0.95)',
+          ],
+          'line-width': ['interpolate', ['linear'], ['get', 'speed'], 0, 0.7, 5, 1.1, 12, 1.8, 25, 2.6],
+          'line-opacity': 0.95,
+          'line-blur': 0.1,
+        },
+      });
+
+      if (!map.getSource(SOURCE_NIGHT)) {
+        map.addSource(SOURCE_NIGHT, {
+          type: 'image',
+          url: renderNightOverlay(new Date()).toDataURL(),
+          coordinates: OVERLAY_COORDINATES,
+        });
+      }
+      add({
+        id: LAYER_NIGHT,
+        type: 'raster',
+        source: SOURCE_NIGHT,
+        layout: { visibility: 'none' },
+        paint: {
+          'raster-opacity': 1,
+          'raster-opacity-transition': { duration: 800 },
+          'raster-fade-duration': 400,
+          'raster-resampling': 'linear',
+        },
+      });
+
+      if (!map.getSource(SOURCE_CITY_LIGHTS)) {
+        map.addSource(SOURCE_CITY_LIGHTS, {
+          type: 'geojson',
+          data: buildCityLights(CITY_LIGHTS, new Date()),
+        });
+      }
+      add({
+        id: LAYER_CITY_GLOW,
+        type: 'circle',
+        source: SOURCE_CITY_LIGHTS,
+        layout: { visibility: 'none' },
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 0, 1.4, 2, 2.6, 4, 4.2],
+          'circle-color': '#ffcc66',
+          'circle-opacity': ['*', ['get', 'intensity'], 0.35],
+          'circle-blur': 1.1,
+        },
+      });
+      add({
+        id: LAYER_CITY_DOTS,
+        type: 'circle',
+        source: SOURCE_CITY_LIGHTS,
+        layout: { visibility: 'none' },
+        paint: {
+          'circle-radius': ['interpolate', ['linear'], ['zoom'], 0, 0.55, 2, 1.2, 4, 2.0],
+          'circle-color': '#fff3bf',
+          'circle-opacity': ['*', ['get', 'intensity'], 0.98],
+          'circle-blur': 0.15,
+        },
+      });
+    };
+
+    map.on('style.load', () => {
+      map.setProjection({ type: 'globe' });
+      try {
+        map.setSky({
+          'sky-color': '#061226',
+          'horizon-color': '#1a3a5c',
+          'atmosphere-blend': 1,
+          'sky-horizon-blend': 0.8,
+        });
+      } catch { /* ignore */ }
+
+      ensureWeatherLayers();
+      tempCacheRef.current = null;
+      cloudCacheRef.current = null;
+      setStyleReady(false);
+      requestAnimationFrame(() => setStyleReady(true));
       onReadyRef.current();
     });
 
@@ -361,58 +571,91 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
   }, []);
 
   /* -------------------------------------------------------------- */
-  /*  Видимость слоёв                                                */
+  /*  Управление слоями                                             */
   /* -------------------------------------------------------------- */
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReady) return;
     const set = (id: string, visible: boolean) => {
-      if (map.getLayer(id)) {
-        map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
-      }
+      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', visible ? 'visible' : 'none');
     };
     set(LAYER_TEMP, layers.temperature);
     set(LAYER_CLOUDS, layers.clouds);
+    set(LAYER_WIND_GLOW, layers.wind);
     set(LAYER_WIND, layers.wind);
     set(LAYER_RADAR, layers.radar);
+    set(LAYER_NIGHT, layers.night);
+    set(LAYER_CITY_GLOW, layers.night);
+    set(LAYER_CITY_DOTS, layers.night);
   }, [layers, styleReady]);
 
   /* -------------------------------------------------------------- */
-  /*  Тепловая карта и облачность                                    */
+  /*  Температура и облачность                                      */
   /* -------------------------------------------------------------- */
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReady || !grid) return;
     if (tempCacheRef.current === grid.generatedAt) return;
-
     const canvas = renderTemperatureOverlay(grid);
     const source = map.getSource(SOURCE_TEMP) as ImageSource | undefined;
-    source?.updateImage({ image: canvas, coordinates: OVERLAY_COORDINATES });
-    tempCacheRef.current = grid.generatedAt;
+    if (source) {
+      source.updateImage({ image: canvas, coordinates: OVERLAY_COORDINATES });
+      tempCacheRef.current = grid.generatedAt;
+    }
   }, [grid, styleReady]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReady || !grid || !layers.clouds) return;
     if (cloudCacheRef.current === grid.generatedAt) return;
-
     const canvas = renderCloudOverlay(grid);
     const source = map.getSource(SOURCE_CLOUDS) as ImageSource | undefined;
-    source?.updateImage({ image: canvas, coordinates: OVERLAY_COORDINATES });
-    cloudCacheRef.current = grid.generatedAt;
+    if (source) {
+      source.updateImage({ image: canvas, coordinates: OVERLAY_COORDINATES });
+      cloudCacheRef.current = grid.generatedAt;
+    }
   }, [grid, styleReady, layers.clouds]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReady || !grid) return;
-    const source = map.getSource(SOURCE_WIND) as GeoJSONSource | undefined;
-    source?.setData(buildWindCollection(grid));
-  }, [grid, styleReady]);
+
+    let timer = 0;
+    const start = performance.now();
+
+    const update = () => {
+      const m = mapRef.current;
+      if (!m || document.hidden) return;
+      const source = m.getSource(SOURCE_WIND) as GeoJSONSource | undefined;
+      if (!source) return;
+
+      const mobile = m.getContainer().clientWidth < 700 || window.matchMedia('(pointer: coarse)').matches;
+      const zoom = m.getZoom();
+      // Lower density on phones/small screens for smooth animation.
+      const density = mobile ? (zoom < 1.5 ? 4 : zoom < 3 ? 3 : 2) : (zoom < 1.8 ? 2 : 1);
+      const phase = (performance.now() - start) / 900;
+
+      source.setData(
+        buildWindFlow(grid, phase, {
+          rowStep: density,
+          colStep: density,
+          minSpeed: mobile ? 1.2 : 0.8,
+        }),
+      );
+    };
+
+    update();
+    if (layers.wind) {
+      const mobile = window.matchMedia('(max-width: 700px), (pointer: coarse)').matches;
+      timer = window.setInterval(update, mobile ? 260 : 140);
+    }
+    return () => window.clearInterval(timer);
+  }, [grid, styleReady, layers.wind]);
 
   /* -------------------------------------------------------------- */
-  /*  Радар                                                          */
+  /*  Радар                                                         */
   /* -------------------------------------------------------------- */
 
   useEffect(() => {
@@ -444,7 +687,7 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
       source: SOURCE_RADAR,
       layout: { visibility: layers.radar ? 'visible' : 'none' },
       paint: {
-        'raster-opacity': 0.8,
+        'raster-opacity': 0.82,
         'raster-opacity-transition': { duration: 300 },
         'raster-fade-duration': 0,
       },
@@ -456,47 +699,35 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
   }, [radar, radarIndex, styleReady, layers.radar]);
 
   /* -------------------------------------------------------------- */
-  /*  Рельеф                                                         */
+  /*  День / ночь + огни городов                                    */
   /* -------------------------------------------------------------- */
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !styleReady) return;
 
-    if (layers.terrain) {
-      if (!map.getSource(SOURCE_TERRAIN)) {
-        map.addSource(SOURCE_TERRAIN, {
-          type: 'raster-dem',
-          url: 'https://demotiles.maplibre.org/terrain-tiles/tiles.json',
-          tileSize: 256,
+    const updateNight = () => {
+      const now = new Date();
+      const nightSource = map.getSource(SOURCE_NIGHT) as ImageSource | undefined;
+      if (nightSource) {
+        nightSource.updateImage({
+          url: renderNightOverlay(now).toDataURL(),
+          coordinates: OVERLAY_COORDINATES,
         });
       }
-      map.setTerrain({ source: SOURCE_TERRAIN, exaggeration: 1.2 });
-
-      if (!map.getLayer(LAYER_HILLSHADE)) {
-        const layer: AddLayerObject = {
-          id: LAYER_HILLSHADE,
-          type: 'hillshade',
-          source: SOURCE_TERRAIN,
-          paint: {
-            'hillshade-exaggeration': 0.35,
-            'hillshade-shadow-color': 'rgba(2, 6, 23, 0.85)',
-            'hillshade-highlight-color': 'rgba(148, 163, 184, 0.55)',
-            'hillshade-accent-color': 'rgba(56, 189, 248, 0.35)',
-          },
-        };
-        const before = map.getLayer(LAYER_GRATICULE) ? LAYER_GRATICULE : firstLabelLayer(map);
-        if (before && map.getLayer(before)) map.addLayer(layer, before);
-        else map.addLayer(layer);
+      const citiesSource = map.getSource(SOURCE_CITY_LIGHTS) as GeoJSONSource | undefined;
+      if (citiesSource) {
+        citiesSource.setData(buildCityLights(CITY_LIGHTS, now));
       }
-    } else {
-      map.setTerrain(null);
-      if (map.getLayer(LAYER_HILLSHADE)) map.removeLayer(LAYER_HILLSHADE);
-    }
-  }, [layers.terrain, styleReady]);
+    };
+
+    updateNight();
+    const timer = window.setInterval(updateNight, 60_000);
+    return () => window.clearInterval(timer);
+  }, [styleReady]);
 
   /* -------------------------------------------------------------- */
-  /*  Маркер выбранной точки                                         */
+  /*  Маркер выбранной точки                                        */
   /* -------------------------------------------------------------- */
 
   useEffect(() => {
@@ -542,10 +773,10 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
         essential: true,
       });
     }
-  }, [selected, styleReady]);
+  }, [selected, shouldFly, styleReady]);
 
   /* -------------------------------------------------------------- */
-  /*  Автовращение глобуса                                           */
+  /*  Автовращение глобуса                                          */
   /* -------------------------------------------------------------- */
 
   useEffect(() => {
@@ -576,7 +807,7 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
         ref={containerRef}
         className="map-canvas"
         role="application"
-        aria-label="Интерактивный 3D-глобус с погодой. Нажмите на точку, чтобы увидеть прогноз."
+        aria-label="Интерактивный 3D-глобус со спутниковой картой и погодой. Нажмите на точку, чтобы увидеть прогноз."
       />
       <div className="map-vignette" aria-hidden="true" />
       <div className="map-hint">

@@ -11,7 +11,7 @@ const LAYERS: LayerDefinition[] = [
   {
     key: 'temperature',
     title: 'Температура',
-    hint: 'Тепловая карта мира',
+    hint: 'Температурное поле поверх спутника',
     accent: 'temp',
   },
   {
@@ -23,20 +23,20 @@ const LAYERS: LayerDefinition[] = [
   {
     key: 'clouds',
     title: 'Облачность',
-    hint: 'Спутниковая оценка',
+    hint: 'Облачный слой поверх спутника',
     accent: 'clouds',
   },
   {
     key: 'wind',
     title: 'Ветер',
-    hint: 'Направление и скорость',
+    hint: 'Потоки и скорость ветра',
     accent: 'wind',
   },
   {
-    key: 'terrain',
-    title: 'Рельеф 3D',
-    hint: 'Горы и впадины',
-    accent: 'terrain',
+    key: 'night',
+    title: 'День и ночь',
+    hint: 'Ночная тень и огни городов',
+    accent: 'night',
   },
 ];
 
@@ -156,10 +156,11 @@ function LayerIcon({ kind }: { kind: MapLayerKey }) {
       </svg>
     );
   }
+  // night
   return (
     <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      <path d="m2.5 19 6.2-10 3.6 5.4 2.2-3.2 7 7.8H2.5Z" />
-      <path d="m7.6 11.6 1.5 1.9 1.2-1.1" />
+      <path d="M21 12.8A8.5 8.5 0 1 1 11.2 3a6.7 6.7 0 1 0 9.8 9.8Z" />
+      <path d="M16.5 7.2h.01M18.8 9.8h.01" strokeWidth="2.2" />
     </svg>
   );
 }

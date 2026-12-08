@@ -76,7 +76,7 @@ export default function App() {
     temperature: true,
     clouds: false,
     wind: false,
-    terrain: false,
+    night: true,
     spin: true,
   });
 
@@ -525,7 +525,7 @@ export default function App() {
       </div>
 
       <p className="attribution">
-        © OpenStreetMap · OpenFreeMap · Open-Meteo · RainViewer
+        © Esri · Open-Meteo · RainViewer
       </p>
 
       <div className="toasts" aria-live="polite">

@@ -206,61 +206,156 @@ export function renderCloudOverlay(grid: GridData, size = 768): HTMLCanvasElemen
 /*  Ветер                                                              */
 /* ------------------------------------------------------------------ */
 
-export type WindCollection = FeatureCollection<Point, { speed: number; bearing: number }>;
+export interface WindFlowProperties {
+  speed: number;
+}
 
-export function buildWindCollection(grid: GridData): WindCollection {
-  const features: WindCollection['features'] = [];
+export type WindFlowCollection = FeatureCollection<LineString, WindFlowProperties>;
 
-  for (let row = 0; row < grid.nlat; row += 1) {
-    for (let col = 0; col < grid.nlon; col += 1) {
-      const index = row * grid.nlon + col;
-      const speed = grid.values.ws[index];
-      const direction = grid.values.wd[index];
-      if (speed === null || direction === null || !Number.isFinite(speed) || !Number.isFinite(direction)) {
-        continue;
+function sampleWindAt(
+  lat0: number,
+  lon0: number,
+  latStep: number,
+  lonStep: number,
+  nlat: number,
+  nlon: number,
+  speedValues: Float32Array,
+  dirValues: Float32Array,
+  lat: number,
+  lon: number,
+): { speed: number; dir: number } | null {
+  const y = (lat - lat0) / latStep;
+  let x = (lon - lon0) / lonStep;
+  // wrap x
+  x = ((x % nlon) + nlon) % nlon;
+  if (y < 0 || y > nlat - 1) return null;
+
+  const x0 = Math.floor(x);
+  const x1 = (x0 + 1) % nlon;
+  const y0 = Math.floor(y);
+  const y1 = Math.min(y0 + 1, nlat - 1);
+  const fx = x - x0;
+  const fy = y - y0;
+
+  const idx = (rr: number, cc: number) => rr * nlon + cc;
+  const s00 = speedValues[idx(y0, x0)];
+  const s10 = speedValues[idx(y0, x1)];
+  const s01 = speedValues[idx(y1, x0)];
+  const s11 = speedValues[idx(y1, x1)];
+  const speed = (s00 * (1 - fx) + s10 * fx) * (1 - fy) + (s01 * (1 - fx) + s11 * fx) * fy;
+  if (!Number.isFinite(speed) || speed < 0.5) return null;
+
+  // interpolate direction via sin/cos to avoid wrap issues
+  const dirs = [dirValues[idx(y0, x0)], dirValues[idx(y0, x1)], dirValues[idx(y1, x0)], dirValues[idx(y1, x1)]];
+  const weights = [(1 - fx) * (1 - fy), fx * (1 - fy), (1 - fx) * fy, fx * fy];
+  let sinSum = 0;
+  let cosSum = 0;
+  for (let i = 0; i < 4; i += 1) {
+    const d = dirs[i];
+    if (!Number.isFinite(d)) continue;
+    const r = (d * Math.PI) / 180;
+    sinSum += Math.sin(r) * weights[i];
+    cosSum += Math.cos(r) * weights[i];
+  }
+  const dir = ((Math.atan2(sinSum, cosSum) * 180) / Math.PI + 360) % 360;
+  return { speed, dir };
+}
+
+export interface WindFlowOptions {
+  rowStep?: number;
+  colStep?: number;
+  minSpeed?: number;
+}
+
+export function buildWindFlow(grid: GridData, phase: number, options: WindFlowOptions = {}): WindFlowCollection {
+  const { lat0, lon0, latStep, lonStep, nlat, nlon } = grid;
+  const speedValues = sanitize(grid.values.ws, nlat, nlon);
+  const dirValues = sanitize(grid.values.wd, nlat, nlon);
+  const features: WindFlowCollection['features'] = [];
+
+  // Dense seeds for smooth "Windy"-style streaks.
+  const rowStep = Math.max(1, Math.round(options.rowStep ?? 1));
+  const colStep = Math.max(1, Math.round(options.colStep ?? 1));
+  const minSpeed = options.minSpeed ?? 0.8;
+
+  for (let row = 0; row < nlat; row += rowStep) {
+    for (let col = 0; col < nlon; col += colStep) {
+      const index = row * nlon + col;
+      const speed = speedValues[index];
+      const dir = dirValues[index];
+      if (!Number.isFinite(speed) || !Number.isFinite(dir) || speed < minSpeed) continue;
+
+      const baseLat = lat0 + row * latStep;
+      const baseLon = lon0 + col * lonStep;
+
+      // Deterministic jitter so lines don't form a rigid grid.
+      const jitterA = Math.sin(row * 12.9898 + col * 78.233) * 0.45;
+      const jitterB = Math.cos(row * 93.9898 + col * 47.233) * 0.45;
+      let lat = baseLat + jitterA * latStep;
+      let lon = baseLon + jitterB * lonStep;
+
+      // Build a longer streamline, then show a sliding window to create flow animation.
+      const total = 16;
+      const windowSize = 8;
+      const path: [number, number][] = [];
+      const speeds: number[] = [];
+
+      for (let step = 0; step < total; step += 1) {
+        const sample = sampleWindAt(lat0, lon0, latStep, lonStep, nlat, nlon, speedValues, dirValues, lat, lon);
+        if (!sample) break;
+        const s = sample.speed;
+        speeds.push(s);
+        // meteorological direction: wind comes FROM dir; flow goes TO dir+180
+        const flowBearing = ((sample.dir + 180) % 360) * (Math.PI / 180);
+        const along = 0.16 + s * 0.022; // degrees per step (scaled by speed)
+
+        const cosLat = Math.max(Math.cos((lat * Math.PI) / 180), 0.25);
+        lat += Math.cos(flowBearing) * along;
+        lon += (Math.sin(flowBearing) * along) / cosLat;
+
+        if (lon > 180) lon -= 360;
+        if (lon < -180) lon += 360;
+        if (lat > 85 || lat < -85) break;
+        path.push([lon, lat]);
       }
-      if (speed < 0.6) continue;
+
+      if (path.length < windowSize + 1) continue;
+
+      const avgSpeed = speeds.reduce((a, b) => a + b, 0) / Math.max(speeds.length, 1);
+      const speedFactor = 0.35 + Math.min(avgSpeed, 25) * 0.04;
+      const seedPhase = (row * 0.73 + col * 0.41) * 2.0;
+      const maxStart = path.length - windowSize;
+      const offset = ((phase * speedFactor + seedPhase) % (maxStart + 0.0001) + (maxStart + 0.0001)) % (maxStart + 0.0001);
+      const start = Math.floor(offset);
+      const t = offset - start;
+      const end = Math.min(start + windowSize, path.length - 1);
+
+      const coords: [number, number][] = [];
+      for (let i = start; i <= end; i += 1) {
+        const p = path[i];
+        const n = path[Math.min(i + 1, path.length - 1)];
+        // sub-step interpolation for smooth motion
+        const x = p[0] + (n[0] - p[0]) * t;
+        const y = p[1] + (n[1] - p[1]) * t;
+        coords.push([x, y]);
+      }
+
+      // Skip segments that cross the antimeridian awkwardly (long jump).
+      let broken = false;
+      for (let i = 1; i < coords.length; i += 1) {
+        if (Math.abs(coords[i][0] - coords[i - 1][0]) > 120) { broken = true; break; }
+      }
+      if (broken || coords.length < 4) continue;
 
       features.push({
         type: 'Feature',
-        geometry: {
-          type: 'Point',
-          coordinates: [grid.lon0 + col * grid.lonStep, grid.lat0 + row * grid.latStep],
-        },
-        properties: {
-          speed: Math.round(speed * 10) / 10,
-          bearing: (direction + 180) % 360,
-        },
+        geometry: { type: 'LineString', coordinates: coords },
+        properties: { speed: Math.round(avgSpeed * 10) / 10 },
       });
     }
   }
 
   return { type: 'FeatureCollection', features };
-}
-
-/** Белая стрелка, которая превращается в SDF-иконку средствами MapLibre. */
-export function createWindArrowImage(): ImageData | null {
-  const size = 48;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const context = canvas.getContext('2d');
-  if (!context) return null;
-
-  context.translate(size / 2, size / 2);
-  context.fillStyle = '#ffffff';
-  context.beginPath();
-  context.moveTo(0, -17);
-  context.lineTo(9, -4);
-  context.lineTo(3.4, -4);
-  context.lineTo(3.4, 16);
-  context.lineTo(-3.4, 16);
-  context.lineTo(-3.4, -4);
-  context.lineTo(-9, -4);
-  context.closePath();
-  context.fill();
-
-  return context.getImageData(0, 0, size, size);
 }
 
 export function buildGraticule(): FeatureCollection<LineString> {
@@ -276,6 +371,139 @@ export function buildGraticule(): FeatureCollection<LineString> {
     const coordinates: [number, number][] = [];
     for (let lat = -80; lat <= 80; lat += 5) coordinates.push([lon, lat]);
     features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates }, properties: {} });
+  }
+
+  return { type: 'FeatureCollection', features };
+}
+
+/* ------------------------------------------------------------------ */
+/*  День и ночь                                                        */
+/* ------------------------------------------------------------------ */
+
+const SUN_RAD = Math.PI / 180;
+
+export interface SunPosition {
+  declination: number;
+  longitude: number;
+}
+
+export function sunPosition(date: Date): SunPosition {
+  const start = Date.UTC(date.getUTCFullYear(), 0, 0);
+  const dayOfYear = Math.floor((date.getTime() - start) / 86_400_000);
+  const utcHours = date.getUTCHours() + date.getUTCMinutes() / 60 + date.getUTCSeconds() / 3600;
+
+  // Approximate solar declination and equation of time.
+  const gamma = ((2 * Math.PI) / 365) * (dayOfYear - 1 + (utcHours - 12) / 24);
+  const declination =
+    0.006918 -
+    0.399912 * Math.cos(gamma) +
+    0.070257 * Math.sin(gamma) -
+    0.006758 * Math.cos(2 * gamma) +
+    0.000907 * Math.sin(2 * gamma) -
+    0.002697 * Math.cos(3 * gamma) +
+    0.00148 * Math.sin(3 * gamma);
+
+  const eqTimeMinutes =
+    229.18 *
+    (0.000075 +
+      0.001868 * Math.cos(gamma) -
+      0.032077 * Math.sin(gamma) -
+      0.014615 * Math.cos(2 * gamma) -
+      0.040849 * Math.sin(2 * gamma));
+
+  // Subsolar longitude: 180 at 00:00 UTC, 0 at 12:00 UTC, moves westward.
+  let longitude = 180 - (utcHours * 15 + eqTimeMinutes / 4);
+  // Normalize to [-180, 180]
+  longitude = ((((longitude + 180) % 360) + 360) % 360) - 180;
+
+  return { declination, longitude };
+}
+
+function sunAltitudeDeg(latDeg: number, lonDeg: number, sun: SunPosition): number {
+  const lat = latDeg * SUN_RAD;
+  const hourAngle = (lonDeg - sun.longitude) * SUN_RAD;
+  const sinAlt =
+    Math.sin(lat) * Math.sin(sun.declination) +
+    Math.cos(lat) * Math.cos(sun.declination) * Math.cos(hourAngle);
+  return Math.asin(Math.min(1, Math.max(-1, sinAlt))) / SUN_RAD;
+}
+
+function smoothstep01(t: number): number {
+  const x = Math.min(Math.max(t, 0), 1);
+  return x * x * (3 - 2 * x);
+}
+
+function smootherstep01(t: number): number {
+  const x = Math.min(Math.max(t, 0), 1);
+  return x * x * x * (x * (x * 6 - 15) + 10);
+}
+
+export function renderNightOverlay(date: Date, size = 1024): HTMLCanvasElement {
+  const sun = sunPosition(date);
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const context = canvas.getContext('2d');
+  if (!context) return canvas;
+
+  const image = context.createImageData(size, size);
+  const data = image.data;
+
+  for (let row = 0; row < size; row += 1) {
+    const lat = latFromMercatorRow(row, size);
+    for (let col = 0; col < size; col += 1) {
+      const lon = ((col + 0.5) / size) * 360 - 180;
+      const alt = sunAltitudeDeg(lat, lon, sun);
+
+      // Wide, smooth terminator: -18° (deep night) .. +18° (full day).
+      const k = smootherstep01((alt + 18) / 36); // 0 = night, 1 = day
+      const offset = (row * size + col) * 4;
+
+      if (k >= 0.5) {
+        // Day side: soft white tint, stronger toward full daylight.
+        const day = smoothstep01((k - 0.5) / 0.5);
+        const a = 0.02 + day * 0.16;
+        data[offset] = 255;
+        data[offset + 1] = 250;
+        data[offset + 2] = 242;
+        data[offset + 3] = Math.round(a * 255);
+      } else {
+        // Night side: black shadow, stronger toward deep night.
+        const night = smoothstep01((0.5 - k) / 0.5);
+        const a = night * 0.82;
+        data[offset] = 0;
+        data[offset + 1] = 0;
+        data[offset + 2] = 0;
+        data[offset + 3] = Math.round(a * 255);
+      }
+    }
+  }
+
+  context.putImageData(image, 0, 0);
+  return canvas;
+}
+
+export interface CityLightProperties {
+  intensity: number;
+}
+
+export function buildCityLights(
+  cities: ReadonlyArray<readonly [number, number]>,
+  date: Date,
+): FeatureCollection<Point, CityLightProperties> {
+  const sun = sunPosition(date);
+  const features: FeatureCollection<Point, CityLightProperties>['features'] = [];
+
+  for (const [lat, lon] of cities) {
+    const alt = sunAltitudeDeg(lat, lon, sun);
+    // Lights appear after sunset, strongest in deep night.
+    if (alt > 0) continue;
+    const intensity = Math.min(Math.max((-alt) / 10, 0.15), 1);
+    features.push({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [lon, lat] },
+      properties: { intensity: Math.round(intensity * 100) / 100 },
+    });
   }
 
   return { type: 'FeatureCollection', features };

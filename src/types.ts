@@ -1,4 +1,4 @@
-export interface CurrentWeather {
+﻿export interface CurrentWeather {
   time: string;
   interval: number;
   temperature_2m: number;
@@ -120,7 +120,7 @@ export interface LayerState {
   temperature: boolean;
   clouds: boolean;
   wind: boolean;
-  terrain: boolean;
+  night: boolean;
   spin: boolean;
 }
 
