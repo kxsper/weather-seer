@@ -156,7 +156,7 @@ export default function App() {
           gridLoadedOnceRef.current = true;
         }
       } catch {
-        if (!silent) toast('Не удалось загрузить слой температуры. Попробуем позже.', 'error');
+        if (!silent) toast('Не удалось загрузить слои температуры и ветра. Попробуем позже.', 'error');
       } finally {
         gridLoadingRef.current = false;
         gridLoadedOnceRef.current = true;
@@ -486,41 +486,53 @@ export default function App() {
         />
       )}
 
-      <div className="map-controls">
-        <button type="button" className="map-ctrl" onClick={() => mapRef.current?.zoomIn()} aria-label="Приблизить">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
-            <path d="M12 5v14M5 12h14" />
-          </svg>
-        </button>
-        <button type="button" className="map-ctrl" onClick={() => mapRef.current?.zoomOut()} aria-label="Отдалить">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round">
-            <path d="M5 12h14" />
-          </svg>
-        </button>
-        <button type="button" className="map-ctrl" onClick={() => mapRef.current?.resetView()} aria-label="Сбросить вид глобуса">
+            <div className="map-controls" aria-label="Управление картой">
+        <button
+          type="button"
+          className="map-ctrl"
+          onClick={() => { void handleLocate(); }}
+          aria-label="Моё местоположение"
+          title="Моё местоположение"
+        >
           <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="8.5" />
-            <path d="M3.5 12h17M12 3.5c3 3 3 14 0 17M12 3.5c-3 3-3 14 0 17" />
+            <circle cx="12" cy="12" r="7" />
+            <circle cx="12" cy="12" r="2" fill="currentColor" stroke="none" />
+            <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
           </svg>
         </button>
         <button
           type="button"
-          className={`map-ctrl ${layers.spin ? 'is-active' : ''}`}
-          onClick={() => setLayers((prev) => ({ ...prev, spin: !prev.spin }))}
-          aria-label={layers.spin ? 'Остановить вращение глобуса' : 'Включить вращение глобуса'}
-          aria-pressed={layers.spin}
+          className="map-ctrl"
+          onClick={() => mapRef.current?.zoomIn()}
+          aria-label="Приблизить"
+          title="Приблизить"
         >
-          {layers.spin ? (
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor">
-              <rect x="7" y="6" width="3.6" height="12" rx="1.2" />
-              <rect x="13.4" y="6" width="3.6" height="12" rx="1.2" />
-            </svg>
-          ) : (
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M20 11a8 8 0 1 0-2.1 5.9" />
-              <path d="M20 4.5V11h-6.5" />
-            </svg>
-          )}
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="map-ctrl"
+          onClick={() => mapRef.current?.zoomOut()}
+          aria-label="Отдалить"
+          title="Отдалить"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <path d="M5 12h14" />
+          </svg>
+        </button>
+        <button
+          type="button"
+          className="map-ctrl"
+          onClick={() => mapRef.current?.resetView()}
+          aria-label="Показать весь глобус"
+          title="Весь глобус"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M3.5 12h17M12 3.5a14 14 0 0 1 0 17 14 14 0 0 1 0-17Z" />
+          </svg>
         </button>
       </div>
 

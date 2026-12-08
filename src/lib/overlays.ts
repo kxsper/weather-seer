@@ -455,26 +455,25 @@ export function renderNightOverlay(date: Date, size = 1024): HTMLCanvasElement {
       const lon = ((col + 0.5) / size) * 360 - 180;
       const alt = sunAltitudeDeg(lat, lon, sun);
 
-      // Wide, smooth terminator: -18° (deep night) .. +18° (full day).
-      const k = smootherstep01((alt + 18) / 36); // 0 = night, 1 = day
+      // Smooth terminator: -16 deg (deep night) .. +16 deg (full day).
+      const k = smootherstep01((alt + 16) / 32); // 0 = night, 1 = day
       const offset = (row * size + col) * 4;
 
-      if (k >= 0.5) {
-        // Day side: soft white tint, stronger toward full daylight.
-        const day = smoothstep01((k - 0.5) / 0.5);
-        const a = 0.02 + day * 0.16;
+      if (k >= 0.52) {
+        // Day side: very light warm tint.
+        const day = smoothstep01((k - 0.52) / 0.48);
+        const a = 0.01 + day * 0.10;
         data[offset] = 255;
-        data[offset + 1] = 250;
-        data[offset + 2] = 242;
+        data[offset + 1] = 248;
+        data[offset + 2] = 235;
         data[offset + 3] = Math.round(a * 255);
       } else {
-        // Night side: black shadow, stronger toward deep night.
-        const night = smoothstep01((0.5 - k) / 0.5);
-        const a = night * 0.82;
-        data[offset] = 0;
-        data[offset + 1] = 0;
-        data[offset + 2] = 0;
-        data[offset + 3] = Math.round(a * 255);
+        // Night side: visible dark shadow (blue-black) over satellite.
+        const night = smoothstep01((0.52 - k) / 0.52);
+        data[offset] = 5;
+        data[offset + 1] = 10;
+        data[offset + 2] = 30;
+        data[offset + 3] = Math.round((0.10 + night * 0.74) * 255);
       }
     }
   }

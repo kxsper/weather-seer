@@ -45,6 +45,7 @@ export interface WeatherMapHandle {
   resetView: () => void;
   zoomIn: () => void;
   zoomOut: () => void;
+  locate: () => void;
 }
 
 const NAME_RU = [
@@ -338,6 +339,30 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
       zoomOut() {
         mapRef.current?.zoomOut({ duration: 280 });
       },
+      locate() {
+        if (!('geolocation' in navigator)) {
+          onErrorRef.current('Геолокация не поддерживается в этом браузере.');
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(
+          (pos) => {
+            const lat = pos.coords.latitude;
+            const lon = pos.coords.longitude;
+            pauseSpinUntilRef.current = Date.now() + 8000;
+            mapRef.current?.flyTo({
+              center: [lon, lat],
+              zoom: Math.max(mapRef.current.getZoom(), 5),
+              duration: 1800,
+              essential: true,
+            });
+            onPickRef.current(lat, lon);
+          },
+          () => {
+            onErrorRef.current('Не удалось определить местоположение. Разрешите доступ к геолокации.');
+          },
+          { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 },
+        );
+      },
     }),
     [],
   );
@@ -493,7 +518,7 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
       if (!map.getSource(SOURCE_NIGHT)) {
         map.addSource(SOURCE_NIGHT, {
           type: 'image',
-          url: renderNightOverlay(new Date()).toDataURL(),
+          url: renderNightOverlay(new Date()).toDataURL('image/png'),
           coordinates: OVERLAY_COORDINATES,
         });
       }
@@ -503,7 +528,7 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
         source: SOURCE_NIGHT,
         layout: { visibility: 'none' },
         paint: {
-          'raster-opacity': 0.95,
+          'raster-opacity': 1,
           'raster-opacity-transition': { duration: 600 },
           'raster-fade-duration': 200,
           'raster-resampling': 'linear',
@@ -710,10 +735,8 @@ export const WeatherMap = forwardRef<WeatherMapHandle, WeatherMapProps>(function
       const now = new Date();
       const nightSource = map.getSource(SOURCE_NIGHT) as ImageSource | undefined;
       if (nightSource) {
-        const canvas = renderNightOverlay(now);
-        // Use the same update shape as temp/cloud layers (image canvas).
-        (nightSource as unknown as { updateImage: (opts: Record<string, unknown>) => void }).updateImage({
-          image: canvas,
+        nightSource.updateImage({
+          image: renderNightOverlay(now),
           coordinates: OVERLAY_COORDINATES,
         });
       }
